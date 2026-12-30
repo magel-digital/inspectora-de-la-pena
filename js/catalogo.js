@@ -1,7 +1,7 @@
 /* CATÁLOGO DE CASOS (dueño: MENÚ). */
 
 /* >>> CASOS QUE SE PUEDEN JUGAR: añade aquí el número y ya está. El resto sale como «Próximamente» y no se pide nada suyo. <<< */
-window.CASOS_LISTOS = [1, 3, 4, 5];
+window.CASOS_LISTOS = [1, 3, 4, 5, 6];
 
 /* Ficha de cada caso para la mesa de expedientes. El guion (js/casoN.js) NO está cargado cuando se pinta el menú, así que
    título, sinopsis, lugar, duración, dificultad y número de pistas se copian aquí (lo comprueba test/jugar_caso.js).
