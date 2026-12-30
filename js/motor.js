@@ -6,11 +6,10 @@
    ========================================================================== */
 (() => {
 'use strict';
-/* Para añadir un caso: js/casoN.js, js/zonasN.js y el número N aquí. Si el archivo no está, se sigue sin él.
-   Los adornos (spritesN, extrasN, mapaN) solo se piden para los casos de ADORNOS. */
-const CASOS_EXTRA = [2, 3], ADORNOS = [1];
+/* Qué casos se pueden jugar lo dice CASOS_LISTOS, en catalogo.js. El caso 1 va en index.html (sus sprites y objetos sirven a todos);
+   de los demás no se pide nada hasta que se abre su carpeta: ver cargarCaso(). */
 /* Datos del caso abierto. Los rellena usar(id); caso1 = window.CASO/ZONAS, el resto = window.CASOS/ZONAS_CASOS */
-let C, Z, LUG, PIS, PER, HEC, SOS, LABO, TEC, NCLAVES, NP, SPR, EXT, MAPA;
+let C, Z, LUG, PIS, PER, HEC, LABO, TEC, NCLAVES, NP, LARGO, SPR, EXT, MAPA, FIGS;
 const FX = window.FX || {};
 const INSP = 'Inspectora De la Peña';
 
@@ -26,19 +25,30 @@ const azar = (l) => l[Math.floor(Math.random() * l.length)];
 const ladeo = (t, g = 2) => { let h = 7; for (const c of String(t)) h = (h * 31 + c.charCodeAt(0)) % 997; return ((h / 997 - .5) * 2 * g).toFixed(2); };   // giro fijo por id: nada baila al repintar
 const datosDe = (id) => (id === 'caso1' ? window.CASO : (window.CASOS || {})[id]) || null;
 const zonasDe = (id) => (id === 'caso1' ? window.ZONAS : (window.ZONAS_CASOS || {})[id]) || {};
-const ids = () => [...new Set([...(window.CASO ? ['caso1'] : []), ...Object.keys(window.CASOS || {})])];
+const ficha = (id) => arr(window.CATALOGO).find((c) => c.id === id) || null;
+/* todos los casos conocidos, cargados o no */
+const ids = () => [...new Set([...(window.CASO ? ['caso1'] : []), ...arr(window.CATALOGO).map((c) => c.id), ...Object.keys(window.CASOS || {})])];
 function usar(id) {
   caso = id; C = Object.assign({ id, titulo: 'Falta el caso', lugares: [] }, datosDe(id)); C.solucion = C.solucion || {};
   Z = Object.assign({ lugares: {}, pistas: {}, retratos: {}, vinetas: {} }, zonasDe(id));
   Z.retratos = Object.assign({ protagonista: 'img/r_protagonista.jpg', tecnica: 'img/r_tecnica.jpg' }, Z.retratos);
   LUG = indice(C.lugares); PIS = indice(C.pistas); PER = indice(C.personas); HEC = indice(C.hechos);
-  SOS = arr(C.personas).filter((p) => p.sospechoso); LABO = C.laboratorio || {}; TEC = LABO.persona;
-  NCLAVES = C.solucion.clavesMinimas || 3; NP = arr(C.pistas).length;
+  LABO = C.laboratorio || {}; TEC = LABO.persona;
+  NCLAVES = C.solucion.clavesMinimas || 3; NP = arr(C.pistas).length; LARGO = NP > 16;   // casos largos: fotos más apretadas y gente separada en dos grupos
   const s = (window.SPRITES || {})[id] || {}, c1 = ((window.SPRITES || {}).caso1 || {}).personas || {};
   SPR = { lugares: s.lugares || {}, personas: { protagonista: c1.protagonista, tecnica: c1.tecnica, ...s.personas } };
+  FIGS = indice(arr(C.lugares).flatMap((l) => arr(l.figurantes)));
   EXT = (window.EXTRAS || {})[id] || {}; MAPA = (window.MAPAS || {})[id] || null;
 }
 let caso = null;
+/* figurantes del lugar: los coloca SPRITES; nombre y textos pueden venir del caso. Sin dibujo no salen */
+const figurantes = (id) => arr((SPR.lugares[id] || {}).figurantes).map((f) => {
+  const b = FIGS[f.id] || {}, sp = SPR.personas[f.id] || {};
+  return { nombre: b.nombre, textos: b.textos, img: sp.img, ancho: sp.ancho, alto_px: sp.alto, mira: sp.mira, poses: sp.poses, cuerpo: sp.cuerpo, talla: sp.talla, ...f };
+}).filter((f) => f.img);
+/* sospechosoSi: hasta que se cumple, nadie sabe que hay que sospechar de esa persona */
+const esSos = (p) => !!p.sospechoso && cumple(p.sospechosoSi);
+const sospechosos = () => arr(C.personas).filter(esSos);
 const corto = (id) => (PER[id] ? PER[id].corto || PER[id].nombre.replace(/^(Agente|Doña|Don|Señora?|Inspectora?)\s+/, '').split(' ')[0] : '');
 const nombreDe = (q) => (q === 'protagonista' || q === 'inspectora' ? INSP : (PER[q] || {}).nombre || '');
 
@@ -126,9 +136,11 @@ function precarga(src) {
 }
 const sprite = (k) => SPR.personas[(PER[k] && PER[k].sprite) || k];
 function imagenesDe(id) {
-  const l = LUG[id], sl = SPR.lugares[id] || {}; if (!l) return [];
-  return [(Z.lugares[id] || {}).fondo, ...elems(l).filter((e) => e.tipo === 'persona').map((e) => (sprite(e.persona) || {}).img || srcRet(e.persona)), ...arr(sl.figurantes).map((f) => f.img), (sprite('protagonista') || {}).img].filter(Boolean);
+  const l = LUG[id]; if (!l) return [];
+  return [(Z.lugares[id] || {}).fondo, ...elems(l).filter((e) => e.tipo === 'persona').map((e) => (sprite(e.persona) || {}).img || srcRet(e.persona)), ...figurantes(id).map((f) => f.img), ...capasDe(id).map((c) => c.img), (sprite('protagonista') || {}).img].filter(Boolean);
 }
+/* objetos superpuestos al fondo que solo están cuando se cumple su `si` (ZONAS o SPRITES, lugares[id].capas) */
+const capasDe = (id) => [...arr((Z.lugares[id] || {}).capas), ...arr((SPR.lugares[id] || {}).capas)].filter((c) => c && c.img && cumple(c.si));
 /* detrás, sin prisa: los sitios a los que se puede salir y las fichas de lo que hay aquí */
 let tPre = 0;
 function precargaVecinos() {
@@ -182,7 +194,7 @@ const TELA = { lana: 'lana', algodon: 'algodón', seda: 'seda' };
 const PRENDAS1 = { carmen: ['algodon', 'gris', 'Delantal'], marta: ['lana', 'granate', 'Abrigo'], tomas: ['lana', 'azul', 'Blazer'], julian: ['lana', 'verde', 'Bufanda'] };
 function juego(id) {
   const an = PIS[id].analisis, bien = an.correcto || C.solucion.culpable, m = {};
-  const otros = SOS.map((p) => p.id).filter((x) => x !== bien).slice(0, 3), orden = [...otros];
+  const otros = sospechosos().map((p) => p.id).filter((x) => x !== bien).slice(0, 3), orden = [...otros];
   orden.splice(an.tipo === 'huella' ? 3 : 1, 0, bien);
   if (an.tipo === 'huella') {
     const mal = [['lazo', true, 'tiene cicatriz, pero su centro no es un remolino: las líneas suben y bajan, como una horquilla.'], ['remolino', false, 'tiene el remolino, pero le falta la cicatriz.'], ['arco', false, 'hace ondas, como olas. No tiene remolino ni cicatriz.']];
@@ -364,22 +376,22 @@ const anchoPct = (alto, sp) => alto * 100 * (sp.ancho / sp.alto) / M.ar;
 const cajaPies = (x, y, alto, sp) => { const w = anchoPct(alto, sp); return { x: x - w / 2, y: y - alto * 100, w, h: alto * 100 }; };
 
 function objetos() {
-  const l = LUG[S.lugar], z = (Z.lugares[l.id] || {}).zonas || {}, sl = SPR.lugares[l.id] || {}, o = [], sueltos = [];
+  const l = LUG[S.lugar], z = (Z.lugares[l.id] || {}).zonas || {}, sl = SPR.lugares[l.id] || {}, o = [], sueltos = []; let np = 0;
   const deFig = (q, sp) => { const p = { ...q, alto: altoDe(q, sp) }, c = cajaPies(p.x, p.y, p.alto, sp); if (p.tapadoPor && !p.tapadoPor.img) c.h = lim(p.tapadoPor.y - c.y, 6, c.h); return { caja: c, fig: { ...p, sp } }; };
   elems(l).forEach((e) => {
     if (e.tipo === 'persona') {
       const pos = (sl.personas || {})[e.id], sp = sprite(e.persona), b = { id: e.id, tipo: 'persona', e, nombre: e.nombre, prio: 0 };
       if (pos && sp && sp.img) return o.push({ ...b, ...deFig(pos, sp) });
       /* sin figura todavía: su retrato, fundido con la escena */
-      const c = z[e.id] || { x: 40, y: 45, w: 24, h: 30 }, h = 34, w = h / M.ar * .8, cx = c.x + c.w / 2, cy = c.y + c.h / 2;
+      const c = z[e.id] || { x: 6 + (np++ % 3) * 32, y: 67, w: 24, h: 30 }, h = 34, w = h / M.ar * .8, cx = c.x + c.w / 2, cy = c.y + c.h / 2;
       return o.push({ ...b, caja: { x: lim(cx - w / 2, 0, 100 - w), y: cy - h / 2, w, h }, oval: srcRet(e.persona) });
     }
     if (!z[e.id]) return sueltos.push(e);
     o.push({ id: e.id, tipo: e.tipo, e, nombre: e.nombre, prio: { pista: 1, salida: 2 }[e.tipo] || 3, caja: z[e.id] });
   });
   /* sin zona dibujada: se reparten por la escena para que nunca falte nada */
-  sueltos.forEach((e, i) => o.push({ id: e.id, tipo: e.tipo, e, nombre: e.nombre, prio: 2, caja: { x: 4 + (i % 3) * 32, y: 8 + Math.floor(i / 3) * 24, w: 28, h: 18 }, suelto: true }));
-  arr(sl.figurantes).forEach((f) => o.push({ id: f.id, tipo: 'figurante', f, nombre: f.nombre, prio: 0, ...deFig(f, { img: f.img, ancho: f.ancho || 400, alto: f.alto_px || 900, mira: f.mira, poses: f.poses, cuerpo: f.cuerpo, talla: f.talla }) }));
+  sueltos.forEach((e, i) => o.push({ id: e.id, tipo: e.tipo, e, nombre: e.nombre, prio: 2, caja: { x: 4 + (i % 3) * 32, y: 8 + Math.floor(i / 3) * 20, w: 28, h: 18 }, suelto: true }));
+  figurantes(l.id).forEach((f) => o.push({ id: f.id, tipo: 'figurante', f, nombre: f.nombre, prio: 0, ...deFig(f, { img: f.img, ancho: f.ancho || 400, alto: f.alto_px || 900, mira: f.mira, poses: f.poses, cuerpo: f.cuerpo, talla: f.talla }) }));
   arr(EXT[l.id]).forEach((x) => o.push({ id: x.id, tipo: 'extra', x, nombre: x.nombre, prio: deSuelo(x) ? 5 : 4, caja: x.zona }));
   return o;
 }
@@ -395,37 +407,78 @@ function figura(o) {
 function pintarEscena() {
   medir(); fxParar();
   const l = LUG[S.lugar], z = Z.lugares[l.id] || {}; let J = $('.juego');
-  if (!J) { $('#app').innerHTML = '<div class="juego"><div class="tras"></div><div class="escena"><div class="camara"></div></div><div class="mesa"></div></div>'; J = $('.juego'); engancharEscena($('.escena')); }
+  if (!J) { $('#app').innerHTML = `<div class="juego"><div class="tras"></div><div class="escena"><div class="camara"></div>${['izq', 'der'].map((x) => `<i class="borde ${x}" aria-hidden="true"><b><svg viewBox="0 0 24 40"><path d="M18 5L6 20l12 15"/></svg></b></i>`).join('')}</div><div class="mesa"></div></div>`; J = $('.juego'); engancharEscena($('.escena')); }
   OBJ = objetos(); firma = OBJ.map((o) => o.id).join();
   J.classList.toggle('banda', M.vh - M.sh > 40); J.style.setProperty('--sh', M.sh + 'px');
   const E = $('.escena'), K = $('.camara'); E.style.cssText = `width:${Math.min(M.sw, M.vw)}px;height:${M.sh}px;transform:translate(${M.x}px,${M.y}px)`; K.style.width = M.sw + 'px'; K.style.height = M.sh + 'px';
   $('.tras').innerHTML = z.fondo ? `<img src="${esc(z.fondo)}" alt="">` : '';
-  K.innerHTML = `<div class="lienzo ${z.fondo ? '' : 'sinarte'}">${z.fondo ? `<img src="${esc(z.fondo)}" alt="${esc(l.nombre)}" draggable="false">` : ''}</div><div class="gente">${OBJ.filter((o) => o.fig || o.oval).map(figura).join('')}${OBJ.filter((o) => o.suelto).map((o) => `<div class="fig nota" style="${estilo(o.caja)};z-index:99">${esc(o.nombre)}</div>`).join('')}</div><div class="frente"></div><div class="zonas">${OBJ.map((o) => `<button type="button" class="z" data-v="${esc(o.id)}" data-t="${o.tipo}" aria-label="${esc(o.nombre)}" style="${estilo(o.caja)}"></button>`).join('')}</div><div class="brillos"></div>`;
+  K.innerHTML = `<div class="lienzo ${z.fondo ? '' : 'sinarte'}">${z.fondo ? `<img src="${esc(z.fondo)}" alt="${esc(l.nombre)}" draggable="false">` : ''}<div class="capas0"></div></div><div class="gente">${OBJ.filter((o) => o.fig || o.oval).map(figura).join('')}${OBJ.filter((o) => o.suelto).map((o) => `<div class="fig nota" style="${estilo(o.caja)};z-index:99">${esc(o.nombre)}</div>`).join('')}</div><div class="frente"></div><div class="zonas">${OBJ.map((o) => `<button type="button" class="z" data-v="${esc(o.id)}" data-t="${o.tipo}" aria-label="${esc(o.nombre)}" style="${estilo(o.caja)}"></button>`).join('')}</div><div class="brillos"></div>`;
   const otra = sitioPJ !== S.lugar; if (otra) [...PJ.keys()].forEach((k) => k[0] !== '@' && PJ.delete(k)); sitioPJ = S.lugar;
   OBJ.forEach((o) => { const d = (o.fig || o.oval) && $(`.fig[data-f="${o.id}"]`, K), p = o.fig || {}; if (d) vivir(o.id, d, p.sp, { genio: o.e ? o.e.persona : o.id, vuelta: p.voltear, sigue: !otra, amp: p.apoyado ? .9 : 1, puedeGirar: o.fig && !p.apoyado && !p.tapadoPor }).de0 = !!p.voltear; });
-  ponerInspectora(); camCentra(INS ? (INS.x + 50) / 2 : 50, 0); encenderFx(); mesa(); if (marca.el) senalar(marca.el);
+  ponerCapas(); ponerInspectora(); ponerBordes(); camCentra(INS ? (INS.x + 50) / 2 : 50, 0); encenderFx(); mesa(); if (marca.el) senalar(marca.el);
 }
+/* pone o quita las capas sin rehacer la escena; la que aparece a la vista entra fundida */
+function ponerCapas(viva) {
+  const D = $('.capas0'); if (!D) return; const l = capasDe(S.lugar), k = (c) => [c.img, c.x, c.y, c.ancho].join(), antes = D._k || [], ya = l.map(k); if (ya.join('|') === antes.join('|')) return;
+  D._k = ya; D.innerHTML = l.map((c) => `<img class="${viva && !antes.includes(k(c)) ? 'llega' : ''}" src="${esc(c.img)}" alt="" draggable="false" style="left:${+c.x}%;top:${+c.y}%;width:${+c.ancho}%">`).join('');
+}
+/* Dónde llueve de verdad (visto fondo por fondo): solo a cielo abierto. En los demás sitios la lluvia es la pintada tras los cristales.
+   Manda `exterior: true|false` del lugar (en CASO o en ZONAS) si está escrito. El molino del caso 5 no tiene tejado */
+const RASO = { caso1: ['calle'], caso2: ['patio', 'bascula', 'vina'], caso3: ['cementerio', 'plaza'], caso4: ['curva', 'pueblo', 'playa'], caso5: ['embarcadero', 'embalse', 'tejar', 'cementerio', 'soto', 'molino'] };
+const alRaso = (id) => { const e = LUG[id].exterior ?? (Z.lugares[id] || {}).exterior; return e == null ? arr(RASO[caso]).includes(id) : !!e; };
 function encenderFx() {
   if (fxVivos.length || !$('.lienzo')) return;
-  const l = LUG[S.lugar], z = Z.lugares[l.id] || {}, ef = arr(l.ambiente).filter((x) => x !== 'panoramica'), del = ['lluvia', 'niebla'];
+  const l = LUG[S.lugar], z = Z.lugares[l.id] || {}, raso = alRaso(l.id), ef = arr(l.ambiente).filter((x) => x !== 'panoramica' && (x !== 'lluvia' || raso)), del = ['lluvia', 'niebla'];
   fxMontar($('.lienzo'), { ...(z.fx || {}), efectos: ef.filter((x) => !del.includes(x)), luces: arr(z.luces) });
   if (ef.some((x) => del.includes(x))) fxMontar($('.frente'), { ...(z.fx || {}), efectos: ef.filter((x) => del.includes(x)), luces: [], vineta: false });
 }
 /* tras hallar o descubrir algo: rehace la escena solo si ha cambiado qué hay en ella */
-function refrescar() { if (!$('.juego')) return; if (objetos().map((o) => o.id).join() !== firma) { const p = INS && { ...INS }, x = cam.x; pintarEscena(); if (p && INS) moverI(p.x, p.y, 0); camPon(x); } else mesa(); guardar(); }
+function refrescar() { if (!$('.juego')) return; if (objetos().map((o) => o.id).join() !== firma) { const p = INS && { ...INS }, x = cam.x; pintarEscena(); if (p && INS) moverI(p.x, p.y, 0); camPon(x); } else { ponerCapas(true); bordes(); mesa(); } guardar(); }
 
 /* ---------- Cámara ---------- */
-let cam = { x: 0, z: 1 }, tVaiven = 0;
+let cam = { x: 0, z: 1 }, tVaiven = 0, tPaseo = 0, tBorde = 0;
 function camPon(x, ms = 0, z = 1, curva = 'cubic-bezier(.3,.7,.3,1)') {
   const K = $('.camara'); if (!K) return; const min = Math.min(0, M.vw - M.sw);
-  cam = { x: lim(x, min, 0), z }; K.style.transition = ms && !calma() ? `transform ${ms}ms ${curva}` : 'none';
+  clearTimeout(tPaseo); tPaseo = 0; cam = { x: lim(x, min, 0), z }; K.style.transition = ms && !calma() ? `transform ${ms}ms ${curva}` : 'none';
   K.style.transform = z === 1 ? `translate3d(${cam.x.toFixed(1)}px,0,0)` : `translate3d(${((M.vw - M.sw * z) / 2).toFixed(1)}px,${(M.sh * (1 - z) / 2).toFixed(1)}px,0) scale(${z})`;
+  clearTimeout(tBorde); tBorde = setTimeout(bordes, ms > 900 ? ms * .8 : 130);   // fuera del toque, para no frenarlo
 }
 const camCentra = (pct, ms) => camPon(M.vw / 2 - M.sw * pct / 100, ms);
 /* sin tocar nada un rato, la cámara enseña despacio los dos lados */
 function vaiven(primera) {
   clearTimeout(tVaiven); if (calma() || M.sw <= M.vw + 8) return;
-  tVaiven = setTimeout(function va() { if (enMenu || capa || sub || arrastre || document.hidden) { tVaiven = setTimeout(va, 2500); return; } const min = M.vw - M.sw; camPon(cam.x < min / 2 ? 0 : min, 6500, 1, 'ease-in-out'); tVaiven = setTimeout(va, 8000); }, primera || 6000);
+  tVaiven = setTimeout(function va() { if (enMenu || capa || sub || arrastre || document.hidden) { tVaiven = setTimeout(va, 2500); return; } const min = M.vw - M.sw; camPon(cam.x < min / 2 ? 0 : min, 6500, 1, 'ease-in-out'); cam.sola = true; tVaiven = setTimeout(va, 8000); }, primera || 6000);
+}
+/* primera vez en un sitio más ancho que la pantalla: un paseo corto de lado a lado y se queda donde toca. Va por debajo de todo: un toque lo corta */
+function paseo() {
+  if (calma() || M.sw <= M.vw + 8 || cam.z !== 1) return; const min = M.vw - M.sw, lado = cam.x < min / 2 ? [min, 0] : [0, min];
+  const pasos = [[lado[0], 650], [lado[1], 1100], [null, 700]], va = () => { const p = pasos.shift(); if (!p || enMenu || capa || arrastre) return; const o = p[0] == null && marca.el && bot(marca.el);
+    if (o) camCentra(foco(o).x, p[1]); else camPon(p[0] ?? M.vw / 2 - M.sw * (INS ? (INS.x + 50) / 2 : 50) / 100, p[1], 1, 'ease-in-out'); cam.sola = true; tPaseo = pasos.length ? setTimeout(va, p[1] + 120) : 0; };
+  tPaseo = setTimeout(va, 450);
+}
+/* lo que aún puede dar juego: prueba sin coger, persona sin saludar, puerta abierta sin cruzar */
+const porVer = (o) => { const e = o.e; return !!e && (o.tipo === 'pista' ? !S.pistas.includes(e.pista) : o.tipo === 'persona' ? !S.hablado[e.persona] : o.tipo === 'salida' && lugarAbierto(e.destino) && !S.visitados[e.destino]) && cumple(e.si); };
+/* Flechas de los bordes: hay más escena por ahí; laten si por ese lado queda algo por ver. Se ponen a la altura donde menos cosas tapan */
+function ponerBordes() {
+  $$('.borde').forEach((B, i) => { const a = 34 / M.sw * 100, x = i ? 100 - a : 0; let mejor = 50, nota = Infinity;
+    for (const y of [50, 44, 56, 38, 62, 32, 68]) { const n = OBJ.filter((o) => o.prio < 4).reduce((t, o) => t + Math.max(0, Math.min(x + a, o.caja.x + o.caja.w) - Math.max(x, o.caja.x)) * Math.max(0, Math.min(y + 6, o.caja.y + o.caja.h) - Math.max(y - 6, o.caja.y)), Math.abs(y - 50) * .05); if (n < nota) { nota = n; mejor = y; } }
+    B.style.setProperty('--y', mejor + '%'); B._y = mejor; });
+}
+function bordes() {
+  const min = Math.min(0, M.vw - M.sw), v0 = -cam.x, v1 = v0 + M.vw;
+  $$('.borde').forEach((B, i) => { const hay = cam.z === 1 && (i ? cam.x > min + 6 : cam.x < -6), c = 'borde ' + (i ? 'der' : 'izq') + (hay ? ' hay' : '') + (hay && OBJ.some((o) => { const x = (o.caja.x + o.caja.w / 2) / 100 * M.sw; return (i ? x > v1 - 8 : x < v0 + 8) && porVer(o); }) ? ' queda' : ''); if (B.className !== c) B.className = c; });
+}
+/* ¿se ha tocado una flecha? 0 = la izquierda, 1 = la derecha, -1 = ninguna */
+const enBorde = (x, y) => $$('.borde').findIndex((B, i) => B.classList.contains('hay') && (i ? x > M.x + M.vw - 48 : x < M.x + 48) && Math.abs(y - M.y - B._y / 100 * M.sh) < 40);
+
+/* Dónde señalar una cosa (en %): su centro, o el punto más cercano a él que no esté bajo un objeto de la mesa y que de verdad responda por ella */
+function foco(o, v) {
+  const c = o.caja, cx = c.x + c.w / 2, cy = c.y + c.h * (o.prio === 0 ? .28 : .5), K = v || { x: null, y: M.y, z: 1 }, w = M.sw * K.z, h = M.sh * K.z;
+  const obj = $$('.obj').map((e) => e.getBoundingClientRect()), x0 = K.x ?? M.x + lim(M.vw / 2 - M.sw * cx / 100, Math.min(0, M.vw - M.sw), 0), r = 14;
+  const malo = (x, y) => { const X = x0 + x / 100 * w, Y = K.y + y / 100 * h; return (Y < 8 || Y > M.vh - 8 || obj.some((b) => X > b.left - r && X < b.right + r && Y > b.top - r && Y < b.bottom + r) ? 2 : 0) + (en(x, y) === o ? 0 : 1); };
+  let m = { x: cx, y: cy }, n = malo(cx, cy) * 1e3; if (!n) return m;
+  for (let i = 1; i < 12; i++) for (let j = 1; j < 12; j++) { const x = c.x + c.w * i / 12, y = c.y + c.h * j / 12, k = malo(x, y) * 1e3 + Math.hypot(x - cx, (y - cy) / M.ar); if (k < n) { n = k; m = { x, y }; } }
+  return m;
 }
 
 /* ---------- La inspectora ---------- */
@@ -466,27 +519,40 @@ function acercar(o) {
   mirar(ms ? mejor : cx); const D = $('.insp');
   if (ms) { moverI(mejor, y, ms); andarI(ms, d); clearTimeout(D._t); D._t = setTimeout(() => mirar(cx), ms); }
   atender(o.fig && o.id);
-  camCentra(lim((mejor + cx) / 2, 0, 100), 420);
+  camCentra(lim((mejor + cx) / 2, 0, 100), Math.max(420, ms));
 }
-/* al quedarse quieta, si tapa a alguien o una pista vuelve a su sitio */
+/* cuánto estorba la inspectora de pie en (x, y): qué parte tapa de cada cosa, según lo que importa */
+const ESTORBA = [6, 5, 3, 1.6, .8];
+function estorba(x, y) {
+  const a = altoEn(y) * 100, w = anchoPct(a / 100, spI()) * .72, x1 = x - w / 2, y1 = y - a;
+  return OBJ.reduce((t, o) => { const c = o.caja, k = o.fig && y < o.fig.y ? 1.2 : ESTORBA[o.prio]; if (!k) return t; const s = Math.max(0, Math.min(x1 + w, c.x + c.w) - Math.max(x1, c.x)) * Math.max(0, Math.min(y, c.y + c.h) - Math.max(y1, c.y)) / (c.w * c.h); return t + k * (s > .08 ? s : 0); }, 0);
+}
+/* al quedarse quieta, si tapa algo que se puede tocar (gente, pistas, puertas o decorado) se va a donde menos estorbe: su marca o, si la mejora, otro hueco */
 function apartar() {
-  if (!INS) return; const p = sitioI(), w = anchoPct(altoEn(INS.y), spI()) * .8, h = altoEn(INS.y) * 100;
-  const d = Math.hypot(p.x - INS.x, (p.y - INS.y) * 1.3); if (d > 2 && OBJ.some((o) => o.prio < 2 && INS.x + w / 2 > o.caja.x + 1 && INS.x - w / 2 < o.caja.x + o.caja.w - 1 && INS.y > o.caja.y && INS.y - h < o.caja.y + o.caja.h * .7 && INS.y >= (o.fig ? o.fig.y : 0))) { const ms = msAndar(d, p.y); mirar(p.x); moverI(p.x, p.y, ms); andarI(ms, d); clearTimeout($('.insp')._t); atender(); }
+  if (!INS) return; const p = sitioI(), s = suelo(), ya = estorba(INS.x, INS.y); if (ya < .25) return;
+  const l = [{ x: p.x, y: p.y, n: estorba(p.x, p.y) }]; if (!INS.tapa) for (let x = s.x1; x <= s.x2; x += 5) for (const y of [p.y, INS.y]) l.push({ x, y, n: estorba(x, y) + .12 + Math.abs(x - INS.x) * .004 });
+  const q = l.reduce((a, b) => (b.n < a.n ? b : a)), d = Math.hypot(q.x - INS.x, (q.y - INS.y) * 1.3); if (d < 2 || q.n > ya - .1) return;
+  const ms = msAndar(d, q.y); mirar(q.x); moverI(q.x, q.y, ms); andarI(ms, d); clearTimeout($('.insp')._t); atender();
+  const X = cam.x + q.x / 100 * M.sw; if (X < M.vw * .14 || X > M.vw * .86) camCentra((q.x + 50) / 2, Math.max(420, ms));   // la cámara solo se mueve si ella se sale: quien va a tocar algo ya ha apuntado
 }
 const cabeza = (o) => (o && o.caja ? { x: o.caja.x + o.caja.w / 2, y: o.caja.y } : INS && { x: INS.x, y: INS.y - altoEn(INS.y) * 100 });
 
 /* ---------- Tocar ---------- */
 let arrastre = null, orden = 0; const veces = {};
 function engancharEscena(E) {
-  E.addEventListener('pointerdown', (ev) => { clearTimeout(tVaiven); arrastre = { x: ev.clientX, m: false, id: ev.pointerId, c: cam.z === 1 ? new DOMMatrix(getComputedStyle($('.camara')).transform).m41 : cam.x }; });
+  E.addEventListener('pointerdown', (ev) => { clearTimeout(tVaiven); arrastre = { x: ev.clientX, m: false, id: ev.pointerId, c: cam.z === 1 ? new DOMMatrix(getComputedStyle($('.camara')).transform).m41 : cam.x };
+    const K = $('.camara').getBoundingClientRect(); E._p = { X: ev.clientX, Y: ev.clientY, x: (ev.clientX - K.left) / K.width * 100, y: (ev.clientY - K.top) / K.height * 100 };   // lo que tenía bajo el dedo al tocar, aunque la cámara siga moviéndose
+    E._corte = !!tPaseo; if (cam.sola || tPaseo) camPon(arrastre.c); });   // si la cámara se movía sola, se para justo donde se ha tocado
   E.addEventListener('pointermove', (ev) => { if (!arrastre || arrastre.id !== ev.pointerId || M.sw <= M.vw) return; const d = ev.clientX - arrastre.x; if (!arrastre.m && Math.abs(d) < 12) return; arrastre.m = true; camPon(arrastre.c + d); });
   const fin = () => { const m = arrastre && arrastre.m; arrastre = null; vaiven(); if (m) E._quieto = performance.now(); };
   E.addEventListener('pointerup', fin); E.addEventListener('pointercancel', fin); E.addEventListener('pointerleave', fin);
   E.addEventListener('click', (ev) => {
     if (E._quieto && performance.now() - E._quieto < 400) { E._quieto = 0; return; }
-    const b = ev.target.closest('.z'); if (b && ev.detail === 0) return tocar(b.dataset.v);   // teclado o lector de pantalla
-    if (sub && sub.i < sub.t.length - 1) return sigue();                                       // aún está hablando: siguiente línea
-    const K = $('.camara').getBoundingClientRect(), o = en((ev.clientX - K.left) / K.width * 100, (ev.clientY - K.top) / K.height * 100);
+    setTimeout(() => { E._p = null; }); const b = ev.target.closest('.z'); if (b && ev.detail === 0) return tocar(b.dataset.v);   // teclado o lector de pantalla
+    if (sub && sub.i < sub.t.length - 1) { sigue(); const h = E._corte && !capa && marca.el && bot(marca.el); if (h) camCentra(foco(h).x, 350); return; }   // aún está hablando: siguiente línea
+    const K = $('.camara').getBoundingClientRect(), p = E._p, suyo = p && Math.hypot(p.X - ev.clientX, p.Y - ev.clientY) < 20, x = suyo ? p.x : (ev.clientX - K.left) / K.width * 100, y = suyo ? p.y : (ev.clientY - K.top) / K.height * 100, o = en(x, y), f = enBorde(ev.clientX, ev.clientY), c = o && o.caja;
+    /* la flecha del borde, salvo que justo ahí debajo esté el centro de otra cosa */
+    if (f >= 0 && !(o && o.prio < 4 && enBorde(K.left + (c.x + c.w / 2) / 100 * K.width, K.top + (c.y + c.h / 2) / 100 * K.height) === f)) { clearTimeout(tVaiven); return camPon(f ? M.vw - M.sw : 0, 450); }
     if (o) tocar(o.id); else if (sub) sigue();
   });
 }
@@ -528,14 +594,14 @@ const comentar = (t) => decir((arr(t).length ? arr(t) : ['Nada interesante.']).m
 /* ---------- Lupa: un par de segundos de destellos sobre todo lo que responde ---------- */
 function lupa() {
   const B = $('.brillos'); if (!B || capa) return; callar(); clearTimeout(tVaiven);
-  const fuera = M.sw > M.vw + 8; if (fuera) camPon(cam.x, 260, M.vw / M.sw);
+  const fuera = M.sw > M.vw + 8, z = fuera ? M.vw / M.sw : 1, V = { x: fuera ? M.x : M.x + cam.x, y: M.y + M.sh * (1 - z) / 2, z }; if (fuera) camPon(cam.x, 260, z);
   $('.juego').classList.add('mirando');
-  B.innerHTML = OBJ.filter((o) => o.prio < 5).map((o) => { const c = o.caja, f = o.prio === 4 || (o.tipo === 'pista' && S.pistas.includes(o.e.pista)) || o.tipo === 'decorado' || o.tipo === 'figurante', r = f ? 44 : lim(Math.min(c.w * M.sw, c.h * M.sh) / 100, 74, 130); return `<i class="${f ? 'tenue' : ''}" style="left:${c.x + c.w / 2}%;top:${c.y + c.h * (o.prio === 0 ? .25 : .5)}%;width:${r}px;height:${r}px;margin:${-r / 2}px"></i>`; }).join('');
+  B.innerHTML = OBJ.filter((o) => o.prio < 5).map((o) => { const c = o.caja, p = foco(o, V), f = o.prio === 4 || (o.tipo === 'pista' && S.pistas.includes(o.e.pista)) || o.tipo === 'decorado' || o.tipo === 'figurante', r = f ? 44 : lim(Math.min(c.w * M.sw, c.h * M.sh) / 100, 74, 130); return `<i class="${f ? 'tenue' : ''}" style="left:${p.x.toFixed(2)}%;top:${p.y.toFixed(2)}%;width:${r}px;height:${r}px;margin:${-r / 2}px"></i>`; }).join('');
   clearTimeout(lupa.t); lupa.t = setTimeout(sinLupa, 2300);
 }
-function sinLupa() { clearTimeout(lupa.t); const J = $('.juego'); if (!J || !J.classList.contains('mirando')) return; $('.brillos').innerHTML = ''; J.classList.remove('mirando'); if (cam.z !== 1) camCentra(INS ? INS.x : 50, 350); vaiven(); }
+function sinLupa() { clearTimeout(lupa.t); const J = $('.juego'); if (!J || !J.classList.contains('mirando')) return; $('.brillos').innerHTML = ''; J.classList.remove('mirando'); if (cam.z !== 1) { const x = INS ? INS.x : 50, q = OBJ.filter(porVer).map((o) => o.caja.x + o.caja.w / 2).sort((a, b) => Math.abs(a - x) - Math.abs(b - x))[0]; camCentra(q ?? x, 350); } vaiven(); }   // vuelve hacia lo más cercano que quede por ver
 /* halo que señala adónde ir (cuando ayuda el teléfono) */
-function senalar(id) { const o = bot(id); quitarMarca(); if (!o) return; marca = { el: id }; const c = o.caja, d = Math.max(74, Math.min(c.w * M.sw, c.h * M.sh) / 100); $('.zonas').insertAdjacentHTML('beforeend', `<i class="halo" style="left:${c.x + c.w / 2}%;top:${c.y + c.h * (o.prio === 0 ? .3 : .5)}%;width:${d}px;height:${d}px;margin:${-d / 2}px"></i>`); camCentra(c.x + c.w / 2, 350); clearTimeout(tVaiven); }
+function senalar(id) { const o = bot(id); quitarMarca(); if (!o) return; marca = { el: id }; const c = o.caja, p = foco(o), d = Math.max(74, Math.min(c.w * M.sw, c.h * M.sh) / 100); $('.zonas').insertAdjacentHTML('beforeend', `<i class="halo" style="left:${p.x.toFixed(2)}%;top:${p.y.toFixed(2)}%;width:${d}px;height:${d}px;margin:${-d / 2}px"></i>`); camCentra(p.x, 350); clearTimeout(tVaiven); }
 function quitarMarca() { marca = {}; $$('.halo').forEach((x) => x.remove()); }
 
 /* ============================ SUBTÍTULOS ============================
@@ -631,7 +697,7 @@ function llamadaPendiente() {
    Una sola a la vez. abrir(tipo, html, op): op.a/op.v = acción al tocar fuera de cualquier botón */
 const abiertos = new Set(['charla', 'cuaderno', 'plano', 'telefono', 'informe', 'placa']);   // tapan la escena: el ambiente descansa
 function abrir(tipo, html, op = {}) {
-  callar(); sinLupa(); guardaPapel(); clearTimeout(tVaiven); ++orden; const X = $('#capa'), igual = capa && capa.tipo === tipo;
+  callar(); sinLupa(); guardaPapel(); [tVaiven, tPaseo].forEach(clearTimeout); tPaseo = 0; ++orden; const X = $('#capa'), igual = capa && capa.tipo === tipo;
   capa = { tipo, op }; X.innerHTML = `<div class="capa c-${tipo} ${igual || op.quieta ? '' : 'entra'}" role="dialog" aria-modal="true" aria-label="${esc(op.nombre || tipo)}" tabindex="-1" ${op.a ? `data-a="${op.a}" data-v="${esc(op.v ?? '')}"` : ''}>${html}</div>`;
   if (abiertos.has(tipo)) { fxParar(); document.body.classList.add('tapada'); }
   const J = $('.juego'); if (J) J.inert = true; X.firstChild.focus({ preventScroll: true });
@@ -683,9 +749,9 @@ function llegada(r) {
   /* la primera escena enseña jugando: la inspectora piensa en voz alta y un halo señala por dónde empezar */
   if (!S.tuto.explorar) {
     S.tuto.explorar = 1; t.push(...arr(C.arranque || `INSP: A ver… Miro lo que me llame la atención y pregunto a quien se deje. Y si me atasco, llamo a ${corto(TEC) || 'comisaría'}.`));
-    const g = arr(C.ayuda).find((a) => cumple(a.si)), ir = (g && (g.ir || irHacia(g.si, g.texto))) || {}, k = ir.per, o = OBJ.find((x) => (ir.lugar === S.lugar && x.id === ir.el) || (k && x.e && x.e.persona === k)); if (o) senalar(o.id);
+    const g = arr(C.ayuda).find((a) => cumple(a.si)), ir = (g && !modoAyuda().sinGuia && (g.ir || irHacia(g.si, g.texto))) || {}, k = ir.per, o = OBJ.find((x) => (ir.lugar === S.lugar && x.id === ir.el) || (k && x.e && x.e.persona === k)); if (o) senalar(o.id);
   }
-  decir(t, { rotulo: r.l.nombre, fin: () => anotar(r.nv) });
+  decir(t, { rotulo: r.l.nombre, fin: () => anotar(r.nv) }); paseo();
 }
 
 /* ============================ CONVERSACIÓN ============================ */
@@ -704,7 +770,8 @@ const actor = (k, lado) => {
 const dice = (k, l) => arr(l).map((x) => ({ quien: k, ...linea(x) }));
 function abrirCharla(k, ir = {}) {
   parada(); const p = PER[k], prim = !S.hablado[k], z = Z.lugares[S.lugar] || {}, o = OBJ.find((x) => x.e && x.e.persona === k), c = o ? o.caja : { x: 40, y: 30, w: 20, h: 40 }; S.hablado[k] = 1; quitarMarca();
-  abrir('charla', `<div class="fondo">${z.fondo ? `<img src="${esc(z.fondo)}" alt="" style="transform-origin:${lim(c.x + c.w / 2, 12, 88)}% ${lim(c.y + 12, 10, 90)}%">` : ''}</div>${actor(k, 'der')}${spI() ? actor('protagonista', 'izq') : ''}<div class="ense"></div><div class="tiras"></div>${salirB('Dejar la conversación', 'salirCharla')}`, { nombre: 'Conversación con ' + p.nombre, a: 'fueraCharla' });
+  abrir('charla', `<div class="fondo">${z.fondo ? `<img src="${esc(z.fondo)}" alt="" style="transform-origin:${lim(c.x + c.w / 2, 12, 88)}% ${lim(c.y + 12, 10, 90)}%">` : ''}</div>${actor(k, 'der')}${spI() ? actor('protagonista', 'izq') : ''}<div class="ense"></div><div class="tiras"></div><i class="mas abajo"></i>${salirB('Dejar la conversación', 'salirCharla')}`, { nombre: 'Conversación con ' + p.nombre, a: 'fueraCharla' });
+  $('.c-charla').addEventListener('scroll', hayMas, { capture: true, passive: true });
   [['@der', '.actor.der', k], ['@izq', '.actor.izq', 'protagonista']].forEach(([n, q, g]) => { const el = $(q), sp = sprite(g); if (el) vivir(n, el, sp, { genio: g, vuelta: $('.giro', el).classList.contains('vuelta'), amp: el.classList.contains('pie') ? .72 : 1 }); });
   ch = { k, nuevas: new Set(ir.preg ? [ir.preg.split('.')[1]] : []), ev: ir.prueba, n: 0, fin: true };
   const s = prim ? arr(p.saludo) : elige(p.saludoVuelta, k + 'v'), nv = prim ? dar(p.da) : [];
@@ -742,8 +809,10 @@ function tiras() {
   if (ya.length) h += (temas ? '<h3>Ya hablado</h3>' : '') + ya.map((q) => una(q, 'usada')).join('');
   const f = S.pistas.filter(lista).slice(-3);
   T.innerHTML = `<div class="lista">${h}</div>${f.length ? `<button type="button" class="fajo ${ch.ev ? 'late' : ''}" data-a="mostrar"><span class="mazo">${f.map((x, i) => `<i style="rotate:${(i - 1) * 9}deg">${imPista(x)}</i>`).join('')}</span><span>Enseñar una prueba</span></button>` : ''}`;
-  $('.c-charla').classList.remove('elige'); T.scrollTop = 0; anima(T, [{ opacity: 0, transform: 'translateY(26px)' }, { opacity: 1, transform: 'none' }], { duration: 170 });
+  $('.c-charla').classList.remove('elige'); T.scrollTop = 0; hayMas(); anima(T, [{ opacity: 0, transform: 'translateY(26px)' }, { opacity: 1, transform: 'none' }], { duration: 170 });
 }
+/* flechita sobre el borde de abajo mientras la lista (preguntas o pruebas) siga más allá */
+function hayMas() { const X = $('.c-charla'), l = X && (X.classList.contains('elige') ? $('.tiras', X) : $('.lista', X)); if (X) X.classList.toggle('baja', !!l && l.scrollHeight - l.scrollTop - l.clientHeight > 26); }
 function repreguntas(antes) { const k = ch.k; ch.nuevas = new Set(pregDe(k).map((x) => x.id).filter((x) => !antes.has(x) && !S.preg[k + '.' + x])); }
 function preguntar(v) {
   const [k, id] = v.split('.'), q = arr(PER[k].preguntas).find((x) => x.id === id), antes = new Set(pregDe(k).map((x) => x.id)), otra = S.preg[v] && q.repetir;
@@ -755,9 +824,9 @@ function preguntar(v) {
   $('.c-charla .ense').innerHTML = ''; repreguntas(antes); hablaCharla(l, nv, nuevoD ? 'Se contradice' : '');
 }
 function mostrar() {
-  const k = ch.k, T = $('.c-charla .tiras'), vis = (x) => !!S.mostradas[k + '+' + x], l = S.pistas.filter(lista).sort((a, b) => (b === ch.ev) - (a === ch.ev) || vis(a) - vis(b));
+  const k = ch.k, T = $('.c-charla .tiras'), vis = (x) => !!S.mostradas[k + '+' + x], l = S.pistas.filter(lista).sort((a, b) => (b === ch.ev) - (a === ch.ev) || vis(a) - vis(b) || (LARGO ? S.pistas.indexOf(b) - S.pistas.indexOf(a) : 0));   // en los casos largos, lo último hallado delante
   callar(); $('#sub').hidden = true; $$('.sello.con').forEach((x) => x.remove()); $('.c-charla').classList.add('elige');
-  T.innerHTML = `<h2>¿Qué le enseño a ${esc(corto(k))}?</h2><div class="fotos">${l.map((x) => `<button type="button" class="${ch.ev === x ? 'late' : ''} ${vis(x) ? 'vista' : ''}" data-a="ensenar" data-v="${k}+${x}" style="--g:${ladeo(x, 2.5)}deg">${polaroid(imPista(x))}<b>${esc(PIS[x].nombre)}</b></button>`).join('')}</div>`; T.scrollTop = 0;
+  T.innerHTML = `<h2>¿Qué le enseño a ${esc(corto(k))}?</h2><div class="fotos ${LARGO ? 'densa' : ''}">${l.map((x) => `<button type="button" class="${ch.ev === x ? 'late' : ''} ${vis(x) ? 'vista' : ''}" data-a="ensenar" data-v="${k}+${x}" style="--g:${ladeo(x, 2.5)}deg">${polaroid(imPista(x))}<b>${esc(PIS[x].nombre)}</b></button>`).join('')}</div>`; T.scrollTop = 0; hayMas();
   anima(T, [{ opacity: 0, transform: 'translateY(30px)' }, { opacity: 1, transform: 'none' }], { duration: 170 });
 }
 const OFRECE = ['Quiero que vea una cosa.', '¿Le dice algo esto?', 'Fíjese bien en esto.', 'A ver qué me cuenta de esto.'];
@@ -780,12 +849,20 @@ function salirCharla() {
 }
 
 /* ============================ LABORATORIO POR TELÉFONO ============================ */
+/* CASO.ayudaModo (opcional, casos muy difíciles): sinGuia = solo orienta, ni «Llévame» ni «Dímelo más claro» (tampoco el halo del principio);
+   parcaTras = tras tantas ayudas seguidas sin avanzar, sale ayuda[].parca. Avanzar = una prueba, un dato, un análisis, un sitio o alguien nuevo */
+const modoAyuda = () => C.ayudaModo || {};
+function textoAyuda(g) {
+  const f = [S.pistas.length, S.hechos.length, Object.values(S.lab).filter((x) => x === 'ok').length, Object.keys(S.visitados).length, Object.keys(S.hablado).length].join(), y = S.ayu && S.ayu.f === f ? S.ayu : (S.ayu = { f, n: 0 }), n = modoAyuda().parcaTras;
+  return ++y.n > n && g.parca ? g.parca : g.texto;
+}
 function telefono(claro) {
   const p = pendientes(); p.forEach((x) => { S.avisado[x] = 1; }); let msg, acc = []; const R = (t, a, v, c = '') => `<button type="button" class="bur yo ${c}" data-a="${a}" data-v="${esc(v ?? '')}">${t}</button>`;
   if (S.resuelto) msg = 'Caso cerrado, inspectora. Aquí ya solo queda archivar.';
   else if (p.length && !claro) { msg = p.length === 1 ? `Tengo lo de «${PIS[p[0]].nombre}».` : `Tengo ${p.length} resultados para ti.`; acc = p.map((x) => R(p.length === 1 ? 'Cuéntame' : esc(PIS[x].nombre), 'informe', x, 'oro')); acc.push(R('Dime por dónde sigo', 'telefono', 'claro')); }
+  else if (modoAyuda().sinGuia) { const g = arr(C.ayuda).find((a) => cumple(a.si)); msg = g ? textoAyuda(g) : 'No tengo nada que añadir. Repasa el cuaderno con calma: lo que falta está en lo que ya sabes.'; }
   else {
-    const g = claro === 'mas' ? null : arr(C.ayuda).find((a) => cumple(a.si)), h = g ? null : paso(), ir = g ? g.ir || irHacia(g.si, g.texto) || (g.si ? null : { sec: 'acusar' }) : h.ir; msg = g ? g.texto : h.texto;
+    const g = claro === 'mas' ? null : arr(C.ayuda).find((a) => cumple(a.si)), h = g ? null : paso(), ir = g ? g.ir || irHacia(g.si, g.texto) || (g.si ? null : { sec: 'acusar' }) : h.ir; msg = g ? textoAyuda(g) : h.texto;
     if (ir) acc.push(R('Llévame', 'llevar', JSON.stringify(ir), 'oro')); if (g && !ir) acc.push(R('Dímelo más claro', 'telefono', 'mas', 'oro'));
   }
   acc.push(R('Gracias. Cuelgo', 'cerrar'));
@@ -822,20 +899,25 @@ function cuaderno(v) {
 }
 const foto = (im, nom, a, v, c = '') => `<button type="button" class="pegada ${c}" data-a="${a}" data-v="${esc(v)}" ${c.includes('cerco') ? 'aria-pressed="true"' : ''} style="--g:${ladeo(v, 2.6)}deg">${polaroid(im)}<i class="celo"></i><b>${esc(nom)}</b></button>`;
 const HOJA = {
-  pistas: () => S.pistas.length ? `<h2>Lo que tengo <small>${S.pistas.length} de ${NP}</small></h2><div class="album">${S.pistas.map((id) => foto(imPista(id), PIS[id].nombre, 'cuaderno', 'p:' + id, lista(id) ? '' : 'lab')).join('')}</div>` : '<h2>Lo que tengo</h2><p>De momento, un cuaderno en blanco.</p>',
+  pistas: () => S.pistas.length ? `<h2>Lo que tengo <small>${S.pistas.length} de ${NP}</small></h2><div class="album ${LARGO ? 'densa' : ''}">${S.pistas.map((id) => foto(imPista(id), PIS[id].nombre, 'cuaderno', 'p:' + id, lista(id) ? '' : 'lab')).join('')}</div>` : '<h2>Lo que tengo</h2><p>De momento, un cuaderno en blanco.</p>',
   gente() {
-    const c = arr(C.personas).filter((p) => S.hablado[p.id]).sort((a, b) => !!b.sospechoso - !!a.sospechoso);
-    return `<h2>Quién es quién</h2>${c.length ? `<div class="album">${c.map((p) => foto(imPer(p.id), p.nombre, 'cuaderno', 'g:' + p.id, mentiras(p.id) ? 'miente' : '')).join('')}</div>` : '<p>Todavía no he hablado con nadie.</p>'}`;
+    const c = arr(C.personas).filter((p) => S.hablado[p.id]), so = c.filter(esSos), no = c.filter((p) => !esSos(p));
+    const album = (l) => `<div class="album ${LARGO ? 'densa' : ''}">${l.map((p) => foto(imPer(p.id), p.nombre, 'cuaderno', 'g:' + p.id, mentiras(p.id) ? 'miente' : '')).join('')}</div>`;
+    if (!c.length) return '<h2>Quién es quién</h2><p>Todavía no he hablado con nadie.</p>';
+    return LARGO && so.length && no.length ? `<h2>Sospechosos</h2>${album(so)}<h2>Los demás</h2>${album(no)}` : `<h2>Quién es quién</h2>${album([...so, ...no])}`;
   },
   horas() {
     const vale = (h) => h && h.texto && !h.oculto, hs = S.hechos.map((h) => HEC[h]).filter(vale), con = hs.filter((h) => h.hora).sort((a, b) => minutos(a) - minutos(b)), sin = hs.filter((h) => !h.hora);
-    return `<h2>Hora a hora</h2>${con.length ? `<ol class="horas">${con.map((h) => `<li><time>${esc(h.hora)}</time><span>${esc(h.texto)}</span></li>`).join('')}</ol>` : '<p>Aún no sé quién estaba dónde.</p>'}${sin.length ? `<h2>Además</h2><ul class="guion">${sin.map((h) => `<li>${esc(h.texto)}</li>`).join('')}</ul>` : ''}`;
+    /* en los casos largos, lo último apuntado delante y lo viejo recogido */
+    if (LARGO) sin.reverse(); const ver = LARGO && !cu.todas && sin.length > 14 ? sin.slice(0, 12) : sin;
+    return `<h2>Hora a hora</h2>${con.length ? `<ol class="horas">${con.map((h) => `<li><time>${esc(h.hora)}</time><span>${esc(h.texto)}</span></li>`).join('')}</ol>` : '<p>Aún no sé quién estaba dónde.</p>'}${sin.length ? `<h2>Además</h2><ul class="guion">${ver.map((h) => `<li>${esc(h.texto)}</li>`).join('')}</ul>${ver.length < sin.length ? tiraHTML(`Ver las ${sin.length - ver.length} notas anteriores`, 'masNotas') : ''}` : ''}`;
   },
   acusar() {
     if (S.resuelto) return `<h2>Caso resuelto</h2><p>Fue ${esc(PER[C.solucion.culpable].nombre)}.</p>${tiraHTML('Ver otra vez cómo ocurrió', 'verFinal')}`;
+    if (S.acu.firme) return hojaPregunta();
     const l = S.pistas.filter(lista), U = S.acu; U.ev = U.ev.filter(lista); const n = U.ev.length;
     if (l.length < NCLAVES) return `<h2>Mi acusación</h2><p>Sin ${NCLAVES} pruebas en la mano, el fiscal ni me abre la puerta. ${l.length ? `Tengo ${l.length}.` : 'No tengo ninguna.'}</p>`;
-    return `<h2>Acuso a…</h2><div class="album">${SOS.map((p) => foto(imPer(p.id), p.nombre, 'culpable', p.id, U.quien === p.id ? 'cerco' : '')).join('')}</div><h2>…y lo demuestran <small>${n} de ${NCLAVES}</small></h2><div class="album">${l.map((id) => foto(imPista(id), PIS[id].nombre, 'prueba', id, U.ev.includes(id) ? 'cerco' : '')).join('')}</div><div class="firma">${tiraHTML(!U.quien ? 'Falta decir a quién' : n < NCLAVES ? `Me ${NCLAVES - n === 1 ? 'falta 1 prueba' : `faltan ${NCLAVES - n} pruebas`}` : `Firmar: acuso a ${esc(corto(U.quien))}`, 'presentar', '', U.quien && n === NCLAVES ? 'nueva' : 'usada')}</div>`;
+    return `<h2>Acuso a…</h2><div class="album ${LARGO ? 'densa' : ''}">${sospechosos().map((p) => foto(imPer(p.id), p.nombre, 'culpable', p.id, U.quien === p.id ? 'cerco' : '')).join('')}</div><h2 class="demu">…y lo demuestran <small>${n} de ${NCLAVES}</small></h2><div class="album ${LARGO ? 'densa' : ''}">${l.map((id) => foto(imPista(id), PIS[id].nombre, 'prueba', id, U.ev.includes(id) ? 'cerco' : '')).join('')}</div><div class="firma">${LARGO && n ? `<div class="elegidas">${U.ev.map((id) => `<button type="button" data-a="prueba" data-v="${id}" aria-label="Quitar ${esc(PIS[id].nombre)}">${imPista(id)}</button>`).join('')}</div>` : ''}${tiraHTML(!U.quien ? 'Falta decir a quién' : n < NCLAVES ? `Me ${NCLAVES - n === 1 ? 'falta 1 prueba' : `faltan ${NCLAVES - n} pruebas`}` : `Firmar: acuso a ${esc(corto(U.quien))}`, 'presentar', '', U.quien && n === NCLAVES ? 'nueva' : 'usada')}</div>`;
   },
 };
 const hojaPista = (id) => { const p = PIS[id], an = p.analisis, ok = lista(id); return `<h2>${esc(p.nombre)}</h2><div class="enorme">${polaroid(imPista(id))}<i class="celo"></i></div>${parr(p.descripcion)}${datosHTML(p.datos)}${an ? (ok ? `<div class="grapado"><p class="mem">Laboratorio</p>${parr(an.informe)}</div>` : tiraHTML(`Llamar a ${esc(corto(TEC))} por el resultado`, 'informe', id, 'nueva')) : ''}`; };
@@ -844,9 +926,25 @@ function hojaPersona(k) {
   const p = PER[k], d = dichos(k), vio = S.pistas.map((ev) => [ev, S.mostradas[k + '+' + ev]]).filter((x) => x[1] >= 2).map(([ev, n]) => { const r = formas(k, ev)[n - 2]; return r ? `<div class="dicho"><b>Al ver «${esc(PIS[ev].nombre)}»</b><q>${propio(r.respuesta, k)}</q></div>` : ''; }).join('');
   return `<h2>${esc(p.nombre)}</h2><div class="enorme">${polaroid(imPer(k))}<i class="celo"></i>${mentiras(k) ? '<div class="sello con chico"><span>Miente</span></div>' : ''}</div><p><u>${esc(p.rol)}${p.edad ? `, ${p.edad} años` : ''}</u></p>${parr(p.ficha)}${p.coartada ? `<p><u>Coartada.</u> ${esc(arr(p.coartada).join(' '))}</p>` : ''}${dondeEsta(k) ? tiraHTML(`Ir a hablar con ${esc(corto(k))}`, 'llevar', JSON.stringify({ per: k }), 'nueva') : ''}${d.length || vio ? '<h2>Lo que me ha dicho</h2>' : ''}${d.map((q) => { const no = S.desm[k + '.' + q.id]; return `<div class="dicho ${no ? 'no' : ''}"><b>${esc(q.texto)}</b><q>${propio(q.respuesta, k)}</q>${no ? `<em>¡Mentira!${PIS[no] ? ' Mírese «' + esc(PIS[no].nombre) + '».' : ''}</em>` : ''}</div>`; }).join('')}${vio}`;
 }
+/* Método y móvil (CASO.acusacion.preguntas): con culpable y pruebas ya aceptados, el fiscal quiere oírlo entero.
+   Va en la hoja de acusar del cuaderno, para poder consultar las demás. S.acu: firme, resp {pregunta: opción}, mal {pregunta: [opciones falladas]} */
+const preguntasA = () => arr((C.acusacion || {}).preguntas).filter((q) => arr(q.opciones).some((o) => o.id === q.correcta));
+const porContestar = () => preguntasA().find((q) => (S.acu.resp || {})[q.id] !== q.correcta);
+function hojaPregunta() {
+  const Q = preguntasA(), q = porContestar(), i = Q.indexOf(q), mal = arr((S.acu.mal || {})[q.id]);
+  return `<h2>${esc(q.texto)} <small>${i + 1} de ${Q.length}</small></h2>${mal.length ? `<div class="nones"><p class="mem">El fiscal</p><p>${esc(q.fallo || 'Eso no encaja con las pruebas. Piénselo otra vez, inspectora.')}</p></div>`
+    : `<p>${i ? 'Eso encaja. Pero el fiscal quiere saber algo más.' : `Fue ${esc(corto(S.acu.quien))}, y las pruebas aguantan. Ahora el fiscal quiere que se lo cuente entero.`}</p>`}<div class="respuestas">${q.opciones.map((o) => tiraHTML(esc(o.texto), 'responder', q.id + '+' + o.id, mal.includes(o.id) ? 'usada tachada' : '')).join('')}</div>`;
+}
+function responder(v) {
+  const [p, o] = v.split('+'), q = preguntasA().find((x) => x.id === p), U = S.acu; if (!q || q !== porContestar()) return;
+  if (o !== q.correcta) { U.mal = U.mal || {}; U.mal[p] = arr(U.mal[p]).filter((x) => x !== o).concat(o); guardar(); cuaderno('acusar'); $('.pagina').scrollTop = 0; anima($('.nones'), [0, -7, 7, -4, 0].map((x) => ({ transform: `translateX(${x}px)` })), { duration: 300 }); return; }
+  U.resp = { ...U.resp, [p]: o }; guardar(); if (porContestar()) { cuaderno('acusar'); $('.pagina').scrollTop = 0; } else resolver();
+}
+function resolver() { S.resuelto = true; S.fin = 0; cola = []; cerrar(); sinPapeles(); pintar(); }
 function presentar() {
-  if (!S.acu.quien || S.acu.ev.length !== NCLAVES) return anima($('.firma'), [0, -7, 7, -4, 0].map((x) => ({ transform: `translateX(${x}px)` })), { duration: 300 });
-  const f = fiscal(); if (!f) { S.resuelto = true; S.fin = 0; cola = []; cerrar(); sinPapeles(); return pintar(); }
+  const falta = !S.acu.quien ? $('.tinta h2') : S.acu.ev.length !== NCLAVES ? $('.demu') : null;
+  if (falta) { if (LARGO) falta.scrollIntoView({ behavior: calma() ? 'auto' : 'smooth', block: 'start' }); return anima($('.firma'), [0, -7, 7, -4, 0].map((x) => ({ transform: `translateX(${x}px)` })), { duration: 300 }); }
+  const f = fiscal(); if (!f) { if (!porContestar()) return resolver(); S.acu.firme = true; guardar(); cuaderno('acusar'); $('.pagina').scrollTop = 0; return; }
   S.fallos++; dar('fallo_acusacion'); guardar();
   abrir('informe', `<div class="hoja"><i class="clip"></i><p class="mem">Fiscalía · Respuesta</p><h2>Devuelto sin firmar</h2>${parr(f)}<p>Vuelva cuando quiera, inspectora. La puerta sigue abierta.</p><div class="sello rec chico"><span>Rechazado</span></div></div><div class="pie">${tiraHTML('Cambiar la acusación', 'cuaderno', 'acusar', 'nueva')}${tiraHTML('Seguir investigando', 'cerrar')}</div>`, { nombre: 'Respuesta del fiscal' });
 }
@@ -854,13 +952,13 @@ function presentar() {
 /* ============================ PLANO ============================ */
 function plano() {
   const eds = [...new Set(arr(C.lugares).map((l) => l.edificio || l.nombre))], de = (e) => arr(C.lugares).filter((l) => (l.edificio || l.nombre) === e), aqui = LUG[S.lugar].edificio || LUG[S.lugar].nombre;
-  const F = Math.ceil(eds.length / 2), caja = (e, i) => ((MAPA || {}).edificios || {})[e] || { x: i % 2 ? 55 : 9, y: 5 + Math.floor(i / 2) * (92 / F), w: 36, h: 92 / F - 9, propio: true };
+  const F = Math.ceil(eds.length / 2), caja = (e, i) => ((MAPA || {}).edificios || {})[e] || { x: i % 2 ? 55 : 9, y: 5 + Math.floor(i / 2) * (92 / F), w: 36, h: Math.max(92 / F - 9, 92 / F * .74), propio: true };
   const pieza = (e, i) => {
     const ls = de(e).filter((l) => enMapa(l.id)), b = caja(e, i); if (!ls.length) return b.propio ? '' : `<i class="bruma" style="${estilo(b)}"></i>`;
     const ent = ls.find((l) => l.id === b.lugar) || ls[0], nu = ls.some((l) => !S.visitados[l.id]), r = b.rotulo || { x: b.x + b.w / 2, y: b.y + b.h - 1 };
-    return `<button type="button" class="edi ${b.propio ? 'dibujo' : ''}" data-a="viajar" data-v="${ent.id}" aria-label="${esc(e)}" style="${estilo(b)}">${b.propio ? imagen((Z.lugares[ent.id] || {}).fondo, e) : ''}</button><span class="letrero ${nu ? 'nu' : ''}" style="left:${r.x}%;top:${r.y}%">${esc(e)}</span>${e === aqui ? `<i class="pin" style="left:${b.x + b.w / 2}%;top:${b.y + b.h * .5}%"></i>` : ''}`;
+    return `<button type="button" class="edi ${b.propio ? 'dibujo' : ''}" data-a="viajar" data-v="${ent.id}" aria-label="${esc(e)}" style="${estilo(b)}">${b.propio ? imagen((Z.lugares[ent.id] || {}).fondo, e) : ''}</button><span class="letrero ${nu ? 'nu' : ''}" style="left:${MAPA && eds.length > 8 ? lim(r.x, 17, 83) : r.x}%;top:${r.y}%">${esc(e)}</span>${e === aqui ? `<i class="pin" style="left:${b.x + b.w / 2}%;top:${b.y + b.h * .5}%"></i>` : ''}`;
   };
-  abrir('plano', `<div class="hojamapa ${MAPA ? '' : 'propia'}" style="--ar:${MAPA ? (MAPA.ancho / MAPA.alto).toFixed(4) : .753}">${MAPA ? `<img src="${esc(MAPA.fondo)}" alt="Plano ilustrado" draggable="false">` : ''}${eds.map(pieza).join('')}</div>${salirB('Cerrar el plano')}`, { nombre: 'Plano', a: 'cerrar' });
+  abrir('plano', `<div class="hojamapa ${MAPA ? '' : 'propia'} ${MAPA && eds.length > 8 ? 'juntos' : ''}" style="--ar:${MAPA ? (MAPA.ancho / MAPA.alto).toFixed(4) : .753}">${MAPA ? `<img src="${esc(MAPA.fondo)}" alt="Plano ilustrado" draggable="false">` : ''}${eds.map(pieza).join('')}</div>${salirB('Cerrar el plano')}`, { nombre: 'Plano', a: 'cerrar' });
 }
 
 /* ============================ PLACA (menú del juego) ============================ */
@@ -871,7 +969,7 @@ const placa = () => abrir('placa', `<div class="cartera"><div class="carne">${po
 function vIntro() {
   const I = arr(C.intro).map(linea), n = I.length, lug = (Z.lugares[C.inicio] || {}).fondo, v = Math.max(1, Math.min(S.intro, n));
   const im = (o, i) => (o.vineta && vin(o.vineta)) || (i === n - 1 ? Z.retratos.protagonista : i === 0 ? lug : Z.portada) || Z.portada;
-  callar(); fxParar(); $('#app').innerHTML = `<div class="tebeo" data-a="intro" role="button" tabindex="0" aria-label="Siguiente"><h1>${esc(C.titulo)}${C.real ? `<small>${esc(C.real.etiqueta || 'Basado en un caso real')}</small>` : ''}</h1>${I.map((o, i) => `<figure class="${i < v ? 'vista' : ''}">${im(o, i) ? `<img src="${esc(im(o, i))}" alt="" class="${i === n - 1 ? 'cara' : ''}">` : ''}<figcaption>${esc(o.texto)}</figcaption></figure>`).join('')}<button type="button" class="saltar" data-a="saltar">Saltar</button></div>`;
+  callar(); fxParar(); $('#app').innerHTML = `<div class="tebeo" data-a="intro" role="button" tabindex="0" aria-label="Siguiente"><h1>${esc(C.titulo)}${C.real ? `<small class="tampon">${esc(C.real.etiqueta || 'Basado en un caso real')}</small>` : ''}</h1>${I.map((o, i) => `<figure class="${i < v ? 'vista' : ''}">${im(o, i) ? `<img src="${esc(im(o, i))}" alt="" class="${i === n - 1 ? 'cara' : ''}">` : ''}<figcaption>${esc(o.texto)}</figcaption></figure>`).join('')}<button type="button" class="saltar" data-a="saltar">Saltar</button></div>`;
   S.intro = v;
 }
 function intro() { const n = arr(C.intro).length; if (S.intro >= n) return empezar(); S.intro++; $$('.tebeo figure')[S.intro - 1].classList.add('vista'); guardar(); }
@@ -887,7 +985,9 @@ function vFinal() {
     $('#app').innerHTML = `<div class="final ${c}" data-a="finSig"><div class="vin">${src ? `<img src="${esc(src)}" alt="">` : ''}</div><div class="cart">${h}</div>${i ? salirB('Anterior', 'finAtras') : ''}</div>`;
   };
   if (i < F.length) { const v = F.slice(0, i + 1).map((x) => x.vineta).filter(Boolean).pop(); [i + 1, i + 2].forEach((x) => F[x] && F[x].vineta && precarga(vin(F[x].vineta))); return pag(v ? vin(v) : Z.portada, `${i === 0 ? '<h1>Así ocurrió</h1>' : ''}${parr(F[i].texto)}`); }
-  if (R && i === n - 1) return pag('', `<span class="etq">${esc(R.etiqueta || 'Basado en un caso real')}</span><h1>${esc(R.titulo || 'El caso real')}</h1>${parr(R.texto)}${arr(R.fuentes).length ? `<div class="fuentes"><b>Fuentes</b>${parr(R.fuentes)}</div>` : ''}`, 'real');
+  if (R && i === n - 1) {   // recorte de periódico pegado al expediente: es largo, así que solo pasa con su botón
+    $('#app').innerHTML = `<div class="recorte" tabindex="-1"><article><i class="clip"></i><p class="cabecera">Archivo · Sucesos</p><h1>${esc(R.titulo || 'El caso real')}</h1><div class="sello real0"><span>${esc(R.etiqueta || 'Basado en un caso real')}</span></div><div class="columna">${parr(R.texto)}</div>${arr(R.fuentes).length ? `<div class="fuentes"><b>Fuentes</b>${parr(R.fuentes)}</div>` : ''}</article><div class="pie">${tiraHTML('Cerrar el expediente', 'finSig', '', 'nueva')}${tiraHTML('Volver atrás', 'finAtras')}</div></div>`; return;
+  }
   if (i < n) { const e = E[i - F.length], per = e.persona || arr(C.personas).map((p) => p.id).find((k) => e.texto.replace(/^(Doña|Don|El agente|Agente)\s+/i, '').startsWith(corto(k))); return pag((e.vineta && vin(e.vineta)) || (per && srcRet(per)) || Z.portada, `${i === F.length ? '<h1>Qué fue de ellos</h1>' : ''}${parr(e.texto)}`, 'epi'); }
   $('#app').innerHTML = `<div class="cierre"><div class="expe"><i class="clip"></i>${polaroid(imPer('protagonista'))}<h1>${esc(C.titulo)}</h1><div class="sello res"><span>Caso resuelto</span></div><p>Buen trabajo, inspectora.</p><p>Lo demostraron: ${S.acu.ev.map((e) => esc(PIS[e].nombre)).join(', ')}.</p></div><div class="pie">${hayMenu() ? tiraHTML('Volver a los expedientes', 'salir', '', 'nueva') : ''}${tiraHTML('Ver otra vez cómo ocurrió', 'verFinal')}${C.real ? tiraHTML('Leer el caso real', 'verReal') : ''}${tiraHTML('Volver a la escena', 'cerrarFinal')}</div></div>`;
 }
@@ -982,12 +1082,13 @@ function fiscal() {
 
 /* ============================ ACCIONES ============================ */
 const A = {
-  intro, saltar: empezar, placa, lupa, plano, informe, comparar, muestra, mostrar, ensenar, preguntar, salirCharla, guardarPista, presentar,
+  intro, saltar: empezar, placa, lupa, plano, informe, comparar, muestra, mostrar, ensenar, preguntar, salirCharla, guardarPista, presentar, responder,
   comparar: (id) => comparar(id), cuaderno: (v) => cuaderno(v || undefined), telefono: (v) => telefono(v), llevar: (j) => llevar(JSON.parse(j)),
   cerrar() { const nv = capa && capa.nv; cerrar(); if (nv && nv.length) anotar(nv); else novedades(); },
   cierraInforme() { const nv = capa.nv || []; cerrar(); anotar(nv); if (pendientes().length) telefono(); },
   /* tocar fuera: si hablan, siguiente línea; si se está eligiendo prueba, vuelve a las preguntas; si no, deja la conversación */
   fueraCharla() { if (!ch.fin) return sigue(); if (performance.now() - (ch.t || 0) < 450) return; if ($('.c-charla').classList.contains('elige')) return tiras(); salirCharla(); },
+  masNotas() { cu.todas = true; cuaderno('mismo'); },
   hojaAtras() { cu.det = null; cuaderno('mismo'); },
   viajar(id) { cerrar(); if (id !== S.lugar) viajar(id); },
   culpable(k) { S.acu.quien = k; guardar(); cuaderno('mismo'); },
@@ -1010,31 +1111,45 @@ const valida = (d) => d && typeof d === 'object' && d.v === 2 && d.caso === caso
 /* si el guion cambia entre versiones, se olvidan los ids que ya no existen */
 function limpia(d) {
   d.pistas = d.pistas.filter((x) => PIS[x]); d.atras = arr(d.atras).filter((x) => LUG[x]); d.acu.ev = d.acu.ev.filter((x) => PIS[x]);
-  if (d.acu.quien && !PER[d.acu.quien]) d.acu = { paso: 1, quien: null, ev: [] };
+  if ((d.acu.quien && !PER[d.acu.quien]) || (d.acu.firme && !d.resuelto && (d.acu.ev.length !== NCLAVES || !preguntasA().length))) d.acu = { paso: 1, quien: null, ev: [] };
   d.sec = 'explorar'; d.sub = null;   // las partidas de la v1 guardaban la pestaña abierta
   return d;
 }
 /* ---------- Varios casos y pantalla de inicio ---------- */
 const hayMenu = () => !!(window.MENU && window.MENU.iniciar);
 const leer = (id) => { if (EST[id]) return EST[id]; try { return JSON.parse(localStorage.getItem(clave(id))); } catch (e) { return null; } };
+let ultimo_ = null; const ultimoCaso = () => ultimo_ || probar(() => localStorage.getItem('crimenes-ultimo'), null);
+/* Archivos de un caso, solo cuando hacen falta. Promesa de true si hay caso que jugar. Los que falten (adornos, zonas) no paran nada;
+   `archivos` en su ficha de catalogo.js dice cuáles tiene, para no pedir lo que no existe */
+const cargar = (src) => new Promise((r) => { const e = document.createElement('script'); e.src = src; e.onload = () => r(true); e.onerror = () => { e.remove(); r(false); }; document.head.append(e); });
+const cargando = {};
+function cargarCaso(id) {
+  if (id === 'caso1') return Promise.resolve(!!datosDe(id));
+  const f = ficha(id); if (!f || !f.disponible) return Promise.resolve(false);
+  return cargando[id] = cargando[id] || Promise.all([hasta(cargar(`js/caso${f.numero}.js`), 20000), hasta(Promise.all(arr(f.archivos || ['zonas', 'sprites', 'extras', 'mapa']).map((a) => cargar(`js/${a}${f.numero}.js`))), 8000)])
+    .then(() => { const hay = !!datosDe(id); if (!hay) delete cargando[id]; return hay; });   // sin conexión: se puede reintentar
+}
 function progreso() {
   const r = {};
-  ids().forEach((id) => { const d = leer(id), hay = d && d.v === 2 && d.caso === id; r[id] = { estado: !hay || !(d.intro > 0) ? 'nuevo' : d.resuelto ? 'resuelto' : 'en_curso', pistas: hay ? arr(d.pistas).length : 0, total: arr(datosDe(id).pistas).length }; });
+  ids().forEach((id) => { const d = leer(id), hay = d && d.v === 2 && d.caso === id; r[id] = { estado: !hay || !(d.intro > 0) ? 'nuevo' : d.resuelto ? 'resuelto' : 'en_curso', pistas: hay ? arr(d.pistas).length : 0, total: datosDe(id) ? arr(datosDe(id).pistas).length : (ficha(id) || {}).pistas || 0, ultimo: id === ultimoCaso() }; });
   return r;
 }
-function abrirCaso(id) {
-  if (!datosDe(id) && ids().length) return;
+/* devuelve si se ha podido abrir; si no, el menú lo cuenta y sigue donde estaba */
+async function abrirCaso(id) {
+  if (!(await cargarCaso(id))) return false;
   if (hayMenu()) probar(() => window.MENU.cerrar());
   const g = S ? S.grande : ids().some((x) => (leer(x) || {}).grande);
   usar(id); const d = leer(id);
   S = valida(d) ? limpia(Object.assign(nueva(), JSON.parse(JSON.stringify(d)))) : nueva();
+  ultimo_ = id; probar(() => localStorage.setItem('crimenes-ultimo', id));
   S.grande = g; enMenu = false; ocupado = false; marca = {}; ch = null; capa = null; $('#app').innerHTML = ''; sinPapeles();
   pintar(); document.title = C.titulo; imagenesDe(S.lugar).forEach(precarga);
   if (S.intro > arr(C.intro).length && S.fin < 0) { precargaVecinos(); vaiven(); novedades(); }
+  return true;
 }
 function menuInicio(pantalla) {
   if (S && !enMenu) guardarYa();
-  fxParar(); callar(); sinPapeles(); [tVaiven, tTel, tPre].forEach(clearTimeout); firmaMesa = ''; enMenu = true; $('#app').innerHTML = ''; document.title = 'Los casos de la Inspectora De la Peña';
+  fxParar(); callar(); sinPapeles(); [tVaiven, tPaseo, tBorde, tTel, tPre].forEach(clearTimeout); firmaMesa = ''; enMenu = true; $('#app').innerHTML = ''; document.title = 'Los casos de la Inspectora De la Peña';
   window.MENU.iniciar(document.body, {
     catalogo: arr(window.CATALOGO), progreso: progreso(), pantalla, alElegir: abrirCaso,
     alReiniciar(id) { delete EST[id]; probar(() => localStorage.removeItem(clave(id))); },
@@ -1045,9 +1160,9 @@ function start(datos) {
   if (listo) return; listo = true;
   const d = datos && typeof datos === 'object' ? datos : {};
   if (d.v === 3 && d.casos) EST = JSON.parse(JSON.stringify(d.casos)); else if (d.v === 2 && d.caso) EST[d.caso] = d;
-  const id = d.caso || 'caso1';
-  if (hayMenu() && !(d.v && d.pantalla !== 'menu' && datosDe(id))) return menuInicio();
-  abrirCaso(datosDe(id) ? id : ids()[0] || 'caso1');
+  const id = d.caso || 'caso1', alli = d.v && d.pantalla !== 'menu'; if (d.caso) ultimo_ = d.caso;
+  if (hayMenu() && !alli) return menuInicio();
+  abrirCaso(id).then((ok) => { if (!ok) { if (hayMenu()) menuInicio(); else abrirCaso('caso1'); } });
 }
 /* Comprobación para los autores: MOTOR.revisar() devuelve la lista de problemas de los datos */
 function revisar() {
@@ -1058,6 +1173,7 @@ function revisar() {
   if (!LUG[C.inicio]) p.push('inicio: no existe el lugar');
   arr(C.lugares).forEach((l) => {
     cond(l.visibleSi, l.id); const z = Z.lugares[l.id]; if (!z) p.push(`ZONAS: falta el lugar «${l.id}»`);
+    [z, SPR.lugares[l.id]].forEach((q) => arr((q || {}).capas).forEach((c) => { cond(c.si, l.id + '.capas'); if (!c.img || [c.x, c.y, c.ancho].some((n) => typeof n !== 'number')) p.push(`${l.id}.capas: hacen falta img, x, y y ancho`); }));
     arr(l.elementos).forEach((e) => {
       if (usados.has(e.id)) p.push(`elemento repetido «${e.id}»`); usados.add(e.id); cond(e.si, e.id); da(e.da, e.id);
       if (e.tipo === 'salida' && !LUG[e.destino]) p.push(`${e.id}: destino «${e.destino}» no existe`);
@@ -1074,6 +1190,9 @@ function revisar() {
     Object.keys(x.alMostrar || {}).forEach((k) => { if (!PIS[k]) p.push(`${x.id}.alMostrar: pista «${k}» no existe`); formas(x.id, k).forEach((y) => { cond(y.si, `${x.id}+${k}`); da(y.da, `${x.id}+${k}`); arr(y.desmiente).forEach((d) => { if (!HEC[d] && !preg(clavePreg(x.id, d))) p.push(`${x.id}+${k}: desmiente «${d}», que no existe`); }); }); });
   });
   arr(C.ayuda).forEach((a, i) => cond(a.si, 'ayuda ' + i));
+  arr(C.personas).forEach((x) => cond(x.sospechosoSi, x.id + '.sospechosoSi'));
+  arr((C.acusacion || {}).preguntas).forEach((q) => { if (!arr(q.opciones).some((o) => o.id === q.correcta)) p.push(`acusacion.${q.id}: la respuesta correcta no está entre las opciones`); if (!q.fallo) p.push(`acusacion.${q.id}: sin fallo`); });
+  Object.entries(SPR.lugares).forEach(([k, v]) => { if (!LUG[k]) return p.push(`SPRITES: lugar «${k}» no existe`); arr(v.figurantes).forEach((f) => { const g = figurantes(k).find((y) => y.id === f.id); if (!g) p.push(`SPRITES ${k}: figurante «${f.id}» sin imagen`); else if (!arr(g.textos).length) p.push(`${k}: figurante «${f.id}» sin textos`); }); });
   if (!PER[C.solucion.culpable]) p.push('solucion.culpable no existe');
   if (arr(C.pistas).filter((x) => x.clave).length < NCLAVES) p.push('faltan pistas con clave:true');
   arr(C.solucion.final).forEach((f) => { if (f.vineta && !vin(f.vineta)) p.push(`ZONAS: falta la viñeta «${f.vineta}»`); });
@@ -1082,15 +1201,15 @@ function revisar() {
 /* MOTOR.revisar('caso2') revisa los datos de otro caso sin abrirlo */
 window.MOTOR = {
   revisar(id) { const a = caso; if (id && !datosDe(id)) return [`no hay datos de «${id}»`]; usar(id || a || 'caso1'); try { return revisar(); } finally { if (a) usar(a); } },
-  estado: () => S, foto: instantanea, progreso, paso, cumple, datos: () => C, objetos: () => OBJ, en,
-  /* para pruebas: centro en pantalla de algo tocable */
+  estado: () => S, foto: instantanea, progreso, cargarCaso, sospechosos: () => sospechosos().map((p) => p.id), paso, cumple, datos: () => C, objetos: () => OBJ, en,
+  /* para pruebas: centro en pantalla de algo tocable, y punto donde lo señala la lupa */
+  foco(id) { const K = $('.camara').getBoundingClientRect(), p = foco(bot(id), { x: K.left, y: K.top, z: K.width / M.sw }); return { x: K.left + p.x / 100 * K.width, y: K.top + p.y / 100 * K.height }; },
   punto(id) { const o = bot(id), K = $('.camara').getBoundingClientRect(), c = o && o.caja; return o && { x: K.left + (c.x + c.w / 2) / 100 * K.width, y: K.top + (c.y + c.h / 2) / 100 * K.height }; },
 };
 window.claude?.hot?.snapshot?.(instantanea);
 let girar = 0; window.addEventListener('resize', () => { clearTimeout(girar); girar = setTimeout(() => { if (!enMenu && S && $('.juego')) { const p = INS && { ...INS }; pintarEscena(); if (p && INS) moverI(p.x, p.y, 0); if (capa) fxParar(); if (sub) pintaSub(); } }, 120); });
-const cargar = (src) => new Promise((r) => { const e = document.createElement('script'); e.src = src; e.onload = e.onerror = r; document.head.append(e); });
 /* rutas absolutas para usar las imágenes de UI desde el CSS */
 const vestir = () => Object.entries(window.UI || {}).forEach(([k, v]) => { if (typeof v === 'string') document.documentElement.style.setProperty('--ui-' + k, `url("${new URL(v, document.baseURI).href}")`); });
 const arranca = () => { vestir(); if (window.claude?.hot?.ready) window.claude.hot.ready(start); else start(window.claude?.hot?.data ?? {}); };
-hasta(Promise.all(CASOS_EXTRA.flatMap((n) => [cargar(`js/caso${n}.js`), cargar(`js/zonas${n}.js`)]).concat(ADORNOS.flatMap((n) => ['sprites', 'extras', 'mapa'].map((f) => cargar(`js/${f}${n}.js`))))), 6000).then(arranca);
+arranca();
 })();

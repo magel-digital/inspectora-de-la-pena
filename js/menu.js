@@ -1,6 +1,7 @@
 /* MENÚ — pantalla de inicio y selector de casos. Requiere css/menu.css; usa window.FX si existe.
  *
  * MENU.iniciar(raiz, {catalogo, progreso, alElegir(id), alReiniciar(id), pantalla?})
+ *   alElegir puede devolver una promesa: mientras tarda, el tampón pone «Abriendo…»; si da false, se avisa y se puede reintentar.
  *   pantalla: 'inicio' (por defecto) o 'casos', para volver directamente a la lista al salir de un caso.
  *   No guarda nada. Al elegir un caso solo avisa: quien llama debe usar MENU.cerrar().
  * MENU.cerrar()  quita sus nodos, para sus FX y suelta sus escuchas.
@@ -15,11 +16,15 @@
     return '<svg class="menu-i" width="' + t + '" height="' + t + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"' + (extra || '') + '>' + d + '</svg>';
   }
   var I = { lupa: '<circle cx="10" cy="10" r="6.5"/><path d="M15 15l6 6"/>' };
-  var NIVEL = ['', 'Fácil', 'Intermedio', 'Difícil'];
+  var NIVEL = ['', 'Fácil', 'Intermedio', 'Difícil', 'Muy difícil'];
 
   function prog(id) { return (op.progreso && op.progreso[id]) || { estado: 'nuevo' }; }
   function caso(id) { return op.catalogo.filter(function (c) { return c.id === id; })[0]; }
-  function enCurso() { return op.catalogo.filter(function (c) { return c.disponible && prog(c.id).estado === 'en_curso'; })[0]; }
+  /* el último que se abrió, si está a medias; si no, el primero a medias */
+  function enCurso() {
+    var l = op.catalogo.filter(function (c) { return c.disponible && prog(c.id).estado === 'en_curso'; });
+    return l.filter(function (c) { return prog(c.id).ultimo; })[0] || l[0];
+  }
   function esReal(c) { return !!(c.real || (window.CASOS && window.CASOS[c.id] && window.CASOS[c.id].real)); }
   function pararFx() { fx.forEach(function (f) { try { f.parar(); } catch (e) { /* ya parado */ } }); fx = []; }
   function montar(e, o) { if (e && window.FX && window.FX.montar) fx.push(window.FX.montar(e, o)); }
@@ -60,22 +65,22 @@
 
   /* ---------- Mesa con los expedientes ---------- */
   function lupas(n) {
-    var s = ''; for (var i = 1; i <= 3; i++) s += svg(I.lupa, 16, i > n ? ' style="opacity:.25"' : '');
+    var s = ''; for (var i = 1; i <= Math.max(3, n); i++) s += svg(I.lupa, 16, i > n ? ' style="opacity:.25"' : '');
     return '<span class="menu-lupas">' + s + '</span>' + esc(NIVEL[n] || '');
   }
   function dato(t, v) { return v ? '<div><dt>' + t + ':</dt><dd>' + v + '</dd></div>' : ''; }
-  function foto(c) { return '<img src="' + esc(c.portada) + '" alt=""><img class="menu-clip" src="img/m_clip.webp" alt="">'; }
+  function foto(c) { return '<img src="' + esc(c.portada) + '" alt="" data-generica="' + esc(c.generica || '') + '"><img class="menu-clip" src="img/m_clip.webp" alt="">'; }
   function expediente(c) {
     var p = prog(c.id), libre = !!c.disponible, est = libre ? p.estado : 'cerrado', id = ' data-id="' + esc(c.id) + '"', num = 'N.º ' + esc(c.numero);
     var pie = est === 'en_curso' ? '<span class="menu-mano">' + notaCurso(p) + '</span>' : est === 'nuevo' ? '<span class="menu-mano"><span class="menu-toca">Toca para abrir</span></span>' : '';
-    if (esReal(c)) pie += sello('menu-real', 'Caso real');
+    if (esReal(c)) pie += sello('menu-real', 'Basado en un<br>caso real');
     if (est === 'resuelto') pie += sello('menu-hecho', 'Caso<br>resuelto');
     var tapa = '<span class="menu-num">' + num + '</span><span class="menu-foto">' + foto(c) + '</span><span class="menu-nombre">' + esc(c.titulo) + '</span><span class="menu-pie">' + pie + '</span>';
     if (!libre) return '<article class="menu-exp menu-cerrado"' + id + '><div class="menu-tapa">' + tapa + '</div><div class="menu-cinta">Próximamente</div>' + (esReal(c) ? '' : '<div class="menu-cinta menu-cinta2"></div>') + '</article>';
     return '<article class="menu-exp menu-' + est + '"' + id + '><div class="menu-tras"></div>' +
       '<div class="menu-dentro"><div class="menu-ficha"><div class="menu-num"><span>Ficha del caso</span><span>' + num + '</span></div>' +
-        '<div class="menu-foto">' + foto(c) + '</div><h2>' + esc(c.titulo) + '</h2>' + (c.sinopsis ? '<p>' + esc(c.sinopsis) + '</p>' : '') +
-        '<dl>' + dato('Lugar', esc(c.lugar)) + dato('Duración', esc(c.duracion)) + dato('Dificultad', lupas(c.dificultad)) +
+        '<div class="menu-foto">' + foto(c) + '</div><h2>' + esc(c.titulo) + '</h2>' + (esReal(c) ? sello('menu-real', 'Basado en un caso real') : '') + (c.sinopsis ? '<p>' + esc(c.sinopsis) + '</p>' : '') +
+        '<dl>' + dato('Lugar', esc(c.lugar)) + dato('Duración', esc(c.duracion)) + dato('Dificultad', lupas(c.nivel || c.dificultad)) +
           (est === 'en_curso' ? dato('Pistas', p.total ? p.pistas + ' de ' + p.total : '') : est === 'resuelto' ? dato('Estado', 'Resuelto') : '') + '</dl>' +
         '<button type="button" class="menu-accion" data-menu="' + (est === 'resuelto' ? 'repetir' : 'elegir') + '"' + id + '><span class="menu-latido"><span class="menu-tampon">' + (est === 'resuelto' ? 'Reabrir el caso' : est === 'en_curso' ? 'Continuar' : 'Investigar') + '</span></span></button>' +
         '<button type="button" class="menu-cerrar" data-menu="cerrar"' + id + '>Cerrar la carpeta</button></div></div>' +
@@ -116,6 +121,15 @@
     caja.appendChild(d);
     d.querySelector('[data-menu=no]').focus({ preventScroll: true });
   }
+  function avisar(titulo, texto) {
+    foco = document.activeElement;
+    var d = document.createElement('div');
+    d.className = 'menu-dialogo';
+    d.innerHTML = '<div class="menu-nota" role="alertdialog" aria-modal="true" aria-label="' + esc(titulo) + '"><h2>' + esc(titulo) + '</h2><p>' + esc(texto) + '</p>' +
+      '<button type="button" class="menu-accion" data-menu="no"><span class="menu-latido"><span class="menu-tampon">De acuerdo</span></span></button></div>';
+    caja.querySelector('section').inert = true; caja.appendChild(d);
+    d.querySelector('[data-menu=no]').focus({ preventScroll: true });
+  }
   function quitarPregunta() {
     var d = caja && caja.querySelector('.menu-dialogo');
     if (!d) return;
@@ -142,7 +156,19 @@
     }
     if (enfocar) { var h = caja.querySelector('h1'); if (h) h.focus({ preventScroll: true }); }
   }
-  function elegir(id) { if (op.alElegir) op.alElegir(id); }
+  /* Los archivos del caso se cargan ahora: se dice en el propio botón */
+  function elegir(id) {
+    if (!op.alElegir || caja.classList.contains('menu-abriendo')) return;
+    var yo = caja, b = yo.querySelector('.menu-exp[data-id="' + id + '"] .menu-tampon') || yo.querySelector('.menu-dosier b'), antes = b && b.textContent;
+    yo.classList.add('menu-abriendo');
+    var t = setTimeout(function () { if (b) b.textContent = 'Abriendo…'; }, 150);
+    Promise.resolve(op.alElegir(id)).catch(function () { return false; }).then(function (ok) {
+      clearTimeout(t); yo.classList.remove('menu-abriendo');
+      if (caja !== yo || ok !== false) return;
+      if (b) b.textContent = antes;
+      avisar('No encuentro la carpeta', 'No se ha podido abrir el caso. Mira si hay conexión a internet y vuelve a intentarlo.');
+    });
+  }
   function tocar(ev) {
     var b = ev.target.closest('[data-menu]');
     caja.classList.add('menu-ya');                    // cualquier toque salta la animación de entrada
@@ -158,7 +184,13 @@
     else if (que === 'elegir') elegir(id);
     else if (que === 'repetir') preguntar(id);
     else if (que === 'no') quitarPregunta();
-    else if (que === 'si') { var o = op; quitarPregunta(); if (o.alReiniciar) o.alReiniciar(id); if (o.alElegir) o.alElegir(id); }
+    else if (que === 'si') { var o = op; quitarPregunta(); if (o.alReiniciar) o.alReiniciar(id); elegir(id); }
+  }
+  /* falta la portada de un caso: carpeta genérica */
+  function sinFoto(ev) {
+    var i = ev.target, g = i && i.getAttribute && i.getAttribute('data-generica');
+    if (!g) return;
+    i.removeAttribute('data-generica'); if (i.getAttribute('src') !== g) i.src = g;
   }
   function tecla(ev) { if (ev.key === 'Escape') quitarPregunta(); }
 
@@ -171,6 +203,7 @@
       caja.className = 'menu-raiz';
       caja.addEventListener('click', tocar);
       caja.addEventListener('keydown', tecla);
+      caja.addEventListener('error', sinFoto, true);
       raiz.appendChild(caja);
       pintar(op.pantalla === 'casos' ? 'casos' : 'inicio', false);
     },

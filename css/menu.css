@@ -90,6 +90,9 @@
 /* Sellos de tinta */
 .menu-sello{display:inline-block;flex:none;padding:.32em .5em .16em;border:3px solid currentColor;outline:1.5px solid currentColor;outline-offset:-7px;border-radius:5px;font-family:var(--m-maq);font-size:clamp(21px,6vw,30px);line-height:1;letter-spacing:.04em;text-align:center;text-transform:uppercase;filter:url(#menu-tinta)}
 .menu-real{color:#0c2c52;transform:rotate(-5deg)}
+.menu-pie .menu-real{font-size:clamp(18px,4.9vw,25px);line-height:1.08;letter-spacing:.02em;padding:.45em .55em .25em}
+.menu-ficha .menu-real{align-self:flex-start;margin:2px 0 8px;font-size:18px;letter-spacing:0;padding:.42em .5em .2em;outline-offset:-6px;transform:rotate(-1.5deg)}
+.menu-abriendo .menu-latido{animation:none;opacity:.75}
 .menu-hecho{color:#8e0d07;transform:rotate(-9deg);font-size:clamp(25px,7.4vw,38px);border-width:4px}
 
 /* Cinta policial de los que faltan */
